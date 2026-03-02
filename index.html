@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>左向搬運工 (Left-ward Porter)</title>
+    <!-- PyScript -->
+    <link rel="stylesheet" href="https://pyscript.net/releases/2024.1.1/core.css">
+    <script type="module" src="https://pyscript.net/releases/2024.1.1/core.js"></script>
+    <style>
+        :root {
+            --bg-color: #000000;
+            --text-color: #FFFFFF;
+            --target-border: #666666;
+            --target-glow: #FFFF00;
+            --item-color1: #FFE066;
+            --item-color2: #D4AF37;
+            --success-text: #FF3366;
+        }
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+        
+        #orientation-warning {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            z-index: 9999;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 2rem;
+            padding: 20px;
+        }
+        @media (orientation: portrait) {
+            #main-content { display: none !important; }
+            #orientation-warning { display: flex; }
+        }
+
+        #main-content {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        #app-container {
+            flex: 1;
+            width: 100%;
+            position: relative;
+            display: none;
+        }
+
+        /* Top Bar */
+        #top-bar {
+            position: absolute;
+            top: 20px; left: 0; width: 100%;
+            height: 50px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 40px;
+            font-size: 2rem;
+            font-weight: bold;
+            z-index: 10;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+
+        /* Target Zone (Left up to 15%) */
+        #target-zone {
+            position: absolute;
+            left: 0; top: 0;
+            width: 15%;
+            height: 100%;
+            border-right: 4px dashed var(--target-border);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+            background: rgba(30, 30, 30, 0.3);
+        }
+
+        #flower-pot {
+            width: 120px;
+            height: 140px;
+            background: linear-gradient(to bottom, #7a5e4b, #3A2B22);
+            border-radius: 5px 5px 40px 40px;
+            border: 4px solid #2a1b12;
+            border-top: 15px solid #5a3e2b;
+            position: relative;
+            transition: box-shadow 0.3s ease;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+        }
+
+        .blink-pot {
+            animation: glowBlink 0.8s infinite alternate;
+        }
+
+        @keyframes glowBlink {
+            0% { box-shadow: 0 0 10px 5px rgba(255, 255, 0, 0.3); transform: scale(1); }
+            100% { box-shadow: 0 0 40px 20px rgba(255, 255, 0, 0.9); transform: scale(1.05); }
+        }
+
+        /* Success Rose */
+        #rose {
+            position: absolute;
+            bottom: 70px;
+            font-size: 9rem;
+            opacity: 0;
+            transform: scale(0.2) translateY(50px);
+            transform-origin: bottom center;
+            transition: all 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+            filter: drop-shadow(0 0 10px rgba(255, 0, 0, 0.5));
+        }
+        .bloom {
+            opacity: 1 !important;
+            transform: scale(1) translateY(0) !important;
+        }
+
+        /* Draggable Item */
+        #draggable-item {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, var(--item-color1), var(--item-color2));
+            box-shadow: 0 5px 25px rgba(255, 215, 0, 0.8);
+            cursor: pointer;
+            z-index: 100;
+            display: none; /* hidden until round starts */
+            align-items: center;
+            justify-content: center;
+            font-size: 3.5rem;
+            touch-action: none;
+        }
+
+        /* Dashed Line SVG Canvas */
+        #line-canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* Success Overlay */
+        #success-text {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 7rem;
+            color: var(--success-text);
+            text-shadow: 0 0 20px #FFF, 0 0 40px #FFD700;
+            font-weight: bold;
+            z-index: 200;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.5s ease; white-space: nowrap;
+        }
+
+        /* History Panel */
+        #history-panel {
+            position: absolute;
+            bottom: 20px; right: 20px;
+            background: rgba(40,40,40,0.85);
+            padding: 15px 20px;
+            border-radius: 10px;
+            border: 2px solid #666;
+            z-index: 50;
+            font-size: 1.3rem;
+            max-height: 250px;
+            overflow-y: auto;
+            backdrop-filter: blur(5px);
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            color: #EEE;
+        }
+        th, td {
+            padding: 8px 15px;
+            border-bottom: 1px solid #555;
+            text-align: center;
+        }
+        th { color: #FFD700; font-size: 1.2em; }
+        
+        #start-btn {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 4rem;
+            font-weight: bold;
+            padding: 30px 60px;
+            background: linear-gradient(135deg, #FF9900, #FF5500);
+            color: white;
+            border: 4px solid #FFD700;
+            border-radius: 30px;
+            cursor: pointer;
+            z-index: 300;
+            box-shadow: 0 10px 30px rgba(255, 85, 0, 0.6);
+            transition: all 0.2s;
+        }
+        #start-btn:active {
+            transform: translate(-50%, -45%) scale(0.95);
+            box-shadow: 0 5px 15px rgba(255, 85, 0, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+<div id="orientation-warning">
+    <p>📱 為了獲得最佳復健效果，請將設備橫向使用</p>
+    <p>Please rotate your device to landscape mode</p>
+</div>
+
+<div id="main-content">
+    <button id="start-btn">開始復健</button>
+
+    <div id="app-container">
+        <div id="top-bar">
+            <div id="round-info">回合: 1 / 10</div>
+            <div id="time-info">時間: 0.0s</div>
+        </div>
+
+        <div id="target-zone">
+            <div id="flower-pot">
+                <div id="rose">🌹</div>
+            </div>
+        </div>
+
+        <svg id="line-canvas">
+            <line id="guide-line" x1="0" y1="0" x2="0" y2="0" stroke="rgba(255,255,255,0.6)" stroke-width="8" stroke-dasharray="20, 20" style="display:none;" />
+        </svg>
+
+        <div id="draggable-item">🟡</div>
+
+        <div id="success-text">太棒了！花開了！</div>
+
+        <div id="history-panel">
+            <table id="history-table">
+                <thead>
+                    <tr>
+                        <th>日期<br>(Date)</th>
+                        <th>搬運總數<br>(Count)</th>
+                        <th>平均時間<br>(Avg Time)</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<py-config>
+packages = []
+</py-config>
+
+<script type="py">
+from pyodide.ffi import create_proxy, to_js
+from js import window, document, localStorage
+import json
+import random
+import time
+from datetime import datetime
+
+# ================= Configuration =================
+MAX_ROUNDS = 10
+STORAGE_KEY = "rehab_porter_data"
+# Zones defined by percentage
+TARGET_WIDTH_MAX_PCT = 15
+SPAWN_WIDTH_MIN_PCT = 60
+SPAWN_WIDTH_MAX_PCT = 90
+SPAWN_HEIGHT_MIN_PCT = 20
+SPAWN_HEIGHT_MAX_PCT = 80
+
+state = {
+    "is_playing": False,
+    "current_round": 0,
+    "total_time": 0.0,
+    "round_start_time": 0,
+    "item_spawn_time": 0,
+    "is_dragging": False,
+    "start_x": 0,
+    "start_y": 0,
+    "item_original_x": 0,
+    "item_original_y": 0,
+    "timer_interval": None
+}
+
+el_app = document.getElementById("app-container")
+el_start_btn = document.getElementById("start-btn")
+el_item = document.getElementById("draggable-item")
+el_pot = document.getElementById("flower-pot")
+el_rose = document.getElementById("rose")
+el_success = document.getElementById("success-text")
+el_line = document.getElementById("guide-line")
+el_round = document.getElementById("round-info")
+el_time = document.getElementById("time-info")
+el_history_body = document.querySelector("#history-table tbody")
+
+def render_history():
+    data_str = localStorage.getItem(STORAGE_KEY)
+    history = []
+    if data_str:
+        try:
+            history = json.loads(data_str)
+        except Exception:
+            pass
+    
+    # Sort and take last 7
+    history.sort(key=lambda x: x.get("date", ""), reverse=True)
+    history = history[:7]
+    
+    el_history_body.innerHTML = ""
+    if not history:
+        el_history_body.innerHTML = "<tr><td colspan='3'>無歷史紀錄</td></tr>"
+    else:
+        for entry in history:
+            tr = document.createElement("tr")
+            date_td = document.createElement("td")
+            date_td.innerText = entry.get("date", "")
+            tr.appendChild(date_td)
+            
+            count_td = document.createElement("td")
+            count_td.innerText = str(entry.get("success_count", 0))
+            tr.appendChild(count_td)
+            
+            time_td = document.createElement("td")
+            avg = 0
+            count = entry.get("success_count", 0)
+            # Prevent zero division just in case
+            if count > 0:
+                avg = entry.get("total_seconds", 0) / count
+            time_td.innerText = f"{avg:.1f} s"
+            tr.appendChild(time_td)
+            
+            el_history_body.appendChild(tr)
+
+def save_history():
+    data_str = localStorage.getItem(STORAGE_KEY)
+    history = []
+    if data_str:
+        try:
+            history = json.loads(data_str)
+        except Exception:
+            pass
+            
+    today = datetime.now().strftime("%Y-%m-%d")
+    
+    today_entry = None
+    for entry in history:
+        if entry.get("date") == today:
+            today_entry = entry
+            break
+            
+    if today_entry:
+        today_entry["success_count"] += MAX_ROUNDS
+        today_entry["total_seconds"] += state["total_time"]
+    else:
+        history.append({
+            "date": today,
+            "success_count": MAX_ROUNDS,
+            "total_seconds": state["total_time"]
+        })
+        
+    localStorage.setItem(STORAGE_KEY, json.dumps(history))
+    render_history()
+
+def tick_timer(evt=None):
+    if state["is_playing"]:
+        now = time.time()
+        elapsed = now - state["round_start_time"]
+        el_time.innerText = f"時間: {elapsed:.1f}s"
+        
+        # Neglect detection: wait 5s without success / not dragged etc
+        idle_time = now - state["item_spawn_time"]
+        
+        # Requirement: "或物件停留在畫面中段超過 5 秒"
+        if not state["is_dragging"]:
+            if idle_time > 5.0:
+                el_pot.classList.add("blink-pot")
+            else:
+                el_pot.classList.remove("blink-pot")
+        else:
+            # If grabbing, also alert if taking too long to place it
+            if idle_time > 5.0:
+                 el_pot.classList.add("blink-pot")
+            else:
+                 el_pot.classList.remove("blink-pot")
+
+def spawn_item():
+    w = window.innerWidth
+    h = window.innerHeight
+    
+    min_x = w * (SPAWN_WIDTH_MIN_PCT / 100.0)
+    max_x = w * (SPAWN_WIDTH_MAX_PCT / 100.0)
+    min_y = h * (SPAWN_HEIGHT_MIN_PCT / 100.0)
+    max_y = h * (SPAWN_HEIGHT_MAX_PCT / 100.0)
+    
+    x = min_x + random.random() * (max_x - min_x)
+    y = min_y + random.random() * (max_y - min_y)
+    
+    el_item.style.left = f"{x}px"
+    el_item.style.top = f"{y}px"
+    el_item.style.display = "flex"
+    el_item.style.transform = "scale(1)"
+    
+    state["item_original_x"] = x
+    state["item_original_y"] = y
+    state["item_spawn_time"] = time.time()
+    el_pot.classList.remove("blink-pot")
+
+def update_guide_line(item_x, item_y):
+    pot_rect = el_pot.getBoundingClientRect()
+    target_x = pot_rect.left + pot_rect.width / 2.0
+    target_y = pot_rect.top + pot_rect.height / 2.0
+    
+    item_rect = el_item.getBoundingClientRect()
+    ix = item_rect.left + item_rect.width / 2.0
+    iy = item_rect.top + item_rect.height / 2.0
+    
+    el_line.setAttribute("x1", str(ix))
+    el_line.setAttribute("y1", str(iy))
+    el_line.setAttribute("x2", str(target_x))
+    el_line.setAttribute("y2", str(target_y))
+    el_line.style.display = "block"
+
+def start_game(evt=None):
+    if evt and hasattr(evt, "preventDefault"):
+        evt.preventDefault()
+        
+    el_start_btn.style.display = "none"
+    el_app.style.display = "block" # using block instead of flex here because it's position absolute elements inside
+    el_app.style.height = "100%"
+    el_app.style.width = "100%"
+    
+    state["is_playing"] = True
+    state["current_round"] = 0
+    state["round_start_time"] = time.time()
+    
+    el_round.innerText = f"回合: 1 / {MAX_ROUNDS}"
+    
+    if state["timer_interval"]:
+        window.clearInterval(state["timer_interval"])
+    state["timer_interval"] = window.setInterval(tick_proxy, 100)
+    
+    spawn_item()
+
+def finish_game():
+    state["is_playing"] = False
+    window.clearInterval(state["timer_interval"])
+    state["total_time"] = time.time() - state["round_start_time"]
+    save_history()
+    
+    el_item.style.display = "none"
+    el_line.style.display = "none"
+    el_pot.classList.remove("blink-pot")
+    el_start_btn.style.display = "block"
+    el_start_btn.innerText = "完成！重新再來"
+    # Wait to reset the app UI to original state just to be safe
+    el_app.style.display = "none"
+
+def get_client_pos(evt):
+    # Determine safe extraction of positions
+    typ = str(evt.type)
+    if typ.startswith("touch"):
+        if evt.touches and evt.touches.length > 0:
+            return evt.touches.item(0).clientX, evt.touches.item(0).clientY
+        elif evt.changedTouches and evt.changedTouches.length > 0:
+            return evt.changedTouches.item(0).clientX, evt.changedTouches.item(0).clientY
+    return evt.clientX, evt.clientY
+
+def on_drag_start(evt):
+    if not state["is_playing"]: return
+    # only prevent default if it's touch, sometimes mousedown prevent default messes up 
+    # but we added user-select: none anyway
+    if hasattr(evt, "preventDefault") and str(evt.type).startswith("touch"):
+        evt.preventDefault()
+    
+    state["is_dragging"] = True
+    cx, cy = get_client_pos(evt)
+    
+    rect = el_item.getBoundingClientRect()
+    state["start_x"] = cx - rect.left
+    state["start_y"] = cy - rect.top
+    
+    el_item.style.transform = "scale(1.15)"
+    el_item.style.boxShadow = "0 10px 30px rgba(255, 215, 0, 1)"
+    el_pot.classList.remove("blink-pot")
+    update_guide_line(cx, cy)
+    
+def on_drag_move(evt):
+    if not state["is_dragging"]: return
+    if hasattr(evt, "preventDefault"):
+        evt.preventDefault()
+    
+    cx, cy = get_client_pos(evt)
+    new_x = cx - state["start_x"]
+    new_y = cy - state["start_y"]
+    
+    el_item.style.left = f"{new_x}px"
+    el_item.style.top = f"{new_y}px"
+    update_guide_line(cx, cy)
+
+def show_success():
+    el_rose.classList.add("bloom")
+    el_success.style.opacity = "1"
+    
+    def reset_success(*args):
+        el_rose.classList.remove("bloom")
+        el_success.style.opacity = "0"
+        
+        state["current_round"] += 1
+        if state["current_round"] >= MAX_ROUNDS:
+            finish_game()
+        else:
+            el_round.innerText = f"回合: {state['current_round']+1} / {MAX_ROUNDS}"
+            spawn_item()
+            
+    window.setTimeout(create_proxy(reset_success), 2000)
+
+def snap_back():
+    el_item.style.transition = "all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)"
+    el_item.style.left = f"{state['item_original_x']}px"
+    el_item.style.top = f"{state['item_original_y']}px"
+    
+    def reset_trans(*args):
+        el_item.style.transition = "none"
+    window.setTimeout(create_proxy(reset_trans), 550)
+    
+    # reset timer for neglect blink
+    state["item_spawn_time"] = time.time()
+
+def on_drag_end(evt):
+    if not state["is_dragging"]: return
+    state["is_dragging"] = False
+    
+    el_item.style.transform = "scale(1)"
+    el_item.style.boxShadow = "0 5px 25px rgba(255, 215, 0, 0.8)"
+    el_line.style.display = "none"
+    
+    w = window.innerWidth
+    target_limit = w * (TARGET_WIDTH_MAX_PCT / 100.0)
+    
+    rect = el_item.getBoundingClientRect()
+    item_center_x = rect.left + rect.width / 2.0
+    
+    if item_center_x <= target_limit:
+        el_item.style.display = "none"
+        show_success()
+    else:
+        snap_back()
+
+tick_proxy = create_proxy(tick_timer)
+start_proxy = create_proxy(start_game)
+drag_start_proxy = create_proxy(on_drag_start)
+drag_move_proxy = create_proxy(on_drag_move)
+drag_end_proxy = create_proxy(on_drag_end)
+
+opts = to_js({"passive": False})
+
+el_start_btn.addEventListener("click", start_proxy, opts)
+el_start_btn.addEventListener("touchstart", start_proxy, opts)
+
+el_item.addEventListener("touchstart", drag_start_proxy, opts)
+window.addEventListener("touchmove", drag_move_proxy, opts)
+window.addEventListener("touchend", drag_end_proxy, opts)
+
+el_item.addEventListener("mousedown", drag_start_proxy, opts)
+window.addEventListener("mousemove", drag_move_proxy, opts)
+window.addEventListener("mouseup", drag_end_proxy, opts)
+
+# Display initial history table
+render_history()
+</script>
+</body>
+</html>
